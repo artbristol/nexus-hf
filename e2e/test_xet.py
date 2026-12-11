@@ -223,3 +223,28 @@ def test_blocked_remote_fetches_nothing_from_xet_storage(nexus, repository, rela
     assert http(headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + file_hash,
                 {"Authorization": "Bearer " + headers["X-Xet-Access-Token"]})[0] == 503
     assert relay.since(mark) == [], "a blocked remote is not contacted, XET storage included"
+
+
+@pytest.mark.repo(xet=True)
+def test_updating_repository_clears_xet_caches(nexus, repository, relay, reader):
+    safetensors_hash = get_hf_file_metadata(
+        hf_hub_url(TINY, "model.safetensors", revision=TINY_COMMIT, endpoint=reader.endpoint),
+        token=False).xet_file_data.file_hash
+    bin_hash = get_hf_file_metadata(
+        hf_hub_url(TINY, "pytorch_model.bin", revision=TINY_COMMIT, endpoint=reader.endpoint),
+        token=False).xet_file_data.file_hash
+
+    status, headers, _ = http(repository.url + "/api/models/%s/xet-read-token/%s" % (TINY, TINY_COMMIT),
+                              {"Authorization": reader.basic})
+    assert status == 200
+    cas, access_token = headers["X-Xet-Cas-Url"], headers["X-Xet-Access-Token"]
+    status, _, body = http(cas + "/v2/reconstructions/" + safetensors_hash,
+                           {"Authorization": "Bearer " + access_token})
+    assert status == 200
+    xorb_url = next(iter(json.loads(body)["xorbs"].values()))[0]["url"]
+
+    nexus.update_proxy(repository.name, "http://127.0.0.1:1/", xet=True)
+
+    assert http(xorb_url)[0] == 403, "presigned xorb URLs are cleared on configuration update"
+    assert http(cas + "/v2/reconstructions/" + bin_hash, {"Authorization": "Bearer " + access_token})[0] in (500, 502), \
+        "cached upstream XET tokens are cleared on configuration update"
