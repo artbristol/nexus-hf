@@ -15,7 +15,7 @@ import urllib.request
 import pytest
 from huggingface_hub import get_hf_file_metadata, hf_hub_download, hf_hub_url, snapshot_download
 
-from relay import MARKER_TOKEN
+from relay import Fault, MARKER_TOKEN
 
 TINY = "hf-internal-testing/tiny-random-gpt2"
 TINY_COMMIT = "71034c5d8bde858ff824298bdedc65515b97d2b9"
@@ -57,6 +57,26 @@ def test_gated_repository_with_a_token(repository, relay, reader, tmp_path):
     status, _, body = http(headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + metadata.xet_file_data.file_hash,
                            {"Authorization": "Bearer " + headers["X-Xet-Access-Token"], "Range": "bytes=0-999"})
     assert status == 200 and json.loads(body)["terms"]
+
+
+@pytest.mark.repo(bearer_token=MARKER_TOKEN, timeout=1)
+def test_hub_token_redirects_respect_ssrf_protection(nexus, repository, relay):
+    if not nexus.call("GET", "/service/rest/v1/security/ssrf-protection")["enabled"]:
+        pytest.skip("SSRF protection is disabled")
+    blocked = "http://169.254.169.254/latest/meta-data/"
+
+    def get_blocked(url):
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(url, timeout=10)
+        assert err.value.code == 404
+        assert "blocked" in (err.value.reason + " " + err.value.read().decode(errors="replace")).lower()
+
+    relay.inject(Fault(status=302, headers={"Location": blocked}), path="/api/models/")
+    get_blocked(repository.url + "/api/models/" + TINY)
+
+    relay.inject(Fault(status=302, headers={"Location": blocked}), method="GET", path="/resolve/")
+    get_blocked("%s/%s/resolve/%s/config.json" % (repository.url, TINY, TINY_COMMIT))
+    assert repository.file_assets() == []
 
 
 def http(url, headers):
