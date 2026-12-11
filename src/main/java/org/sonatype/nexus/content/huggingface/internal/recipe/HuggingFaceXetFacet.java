@@ -214,6 +214,9 @@ public class HuggingFaceXetFacet
   protected void doConfigure(final Configuration configuration) throws Exception {
     super.doConfigure(configuration);
     enabled = Boolean.TRUE.equals(configuration.attributes(CONFIG_KEY).get("enabled", Boolean.class));
+    upstreamTokens.clear();
+    fetches.invalidateAll();
+    reconstructions.invalidateAll();
   }
 
   record UpstreamToken(String casUrl, String accessToken, long expires)
