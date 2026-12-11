@@ -13,11 +13,12 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 import pytest
 from huggingface_hub import HfApi, get_hf_file_metadata, hf_hub_download, hf_hub_url, snapshot_download
 
-from conftest import XET_REALM, sha256
+from conftest import Reader, Repository, XET_REALM, sha256
 from relay import Fault, Rule
 
 TINY = "hf-internal-testing/tiny-random-gpt2"
@@ -223,3 +224,41 @@ def test_blocked_remote_fetches_nothing_from_xet_storage(nexus, repository, rela
     assert http(headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + file_hash,
                 {"Authorization": "Bearer " + headers["X-Xet-Access-Token"]})[0] == 503
     assert relay.since(mark) == [], "a blocked remote is not contacted, XET storage included"
+
+
+def test_routing_rules_apply_to_xet_token_endpoint(nexus, relay, xet_realm, anonymous_access, relay_allowed):
+    token_path = "/api/models/%s/xet-read-token/%s" % (TINY, TINY_COMMIT)
+    suffix = uuid.uuid4().hex[:8]
+    for mode in ("BLOCK", "ALLOW"):
+        rule_name = "e2e-%s-%s" % (mode.lower(), suffix)
+        repo_name = "e2e-%s-%s" % (mode.lower(), suffix)
+        user = "e2e-reader-%s-%s" % (mode.lower(), suffix)
+        password = uuid.uuid4().hex
+        nexus.create_routing_rule(rule_name, mode, [".*tiny-random-gpt2.*"])
+        try:
+            nexus.create_proxy(repo_name, relay.base_url, xet=True, routing_rule=rule_name)
+            try:
+                nexus.create_reader(user, password, repo_name)
+                try:
+                    repo = Repository(nexus, repo_name)
+                    reader = Reader(repo, user, password)
+                    mark = relay.mark()
+                    status, headers, _ = http(repo.url + token_path, {"Authorization": reader.basic})
+                    if mode == "BLOCK":
+                        assert status == 403
+                        assert relay.since(mark) == []
+                    else:
+                        assert status == 200
+                        file_hash = get_hf_file_metadata(
+                            hf_hub_url(TINY, "model.safetensors", endpoint=reader.endpoint),
+                            token=False).xet_file_data.file_hash
+                        recon_status, _, _ = http(
+                            headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + file_hash,
+                            {"Authorization": "Bearer " + headers["X-Xet-Access-Token"]})
+                        assert recon_status == 200
+                finally:
+                    nexus.delete_reader(user)
+            finally:
+                nexus.delete_repository(repo_name)
+        finally:
+            nexus.delete_routing_rule(rule_name)
