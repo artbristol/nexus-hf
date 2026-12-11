@@ -142,15 +142,23 @@ public class HuggingFacePathsTest
   @Test
   public void proxiesTheReadOnlyApiOnly() {
     for (String path : new String[]{
-        "/api/models", "/api/datasets", "/api/kernels", "/api/kernels/kernels-community/megablocks",
-        "/api/kernels/kernels-community/megablocks/tree/main/build", "/api/organizations/openai/overview",
-        "/api/users/julien-c/overview"}) {
+        "/api/models", "/api/datasets", "/api/kernels", "/api/spaces/owner/app",
+        "/api/models/a/b/revision/main", "/api/models/a/b/revision/refs/pr/1",
+        "/api/datasets/a/b/tree/main", "/api/datasets/a/b/tree/refs/convert/parquet/en",
+        "/api/kernels/kernels-community/megablocks", "/api/kernels/kernels-community/megablocks/tree/main/build",
+        "/api/models/a/b/commits/main", "/api/models/a/b/refs",
+        "/api/models/a/b/safetensors-metadata/model.safetensors", "/api/datasets/a/b/parquet/default/train",
+        "/api/organizations/openai/overview", "/api/users/julien-c/overview"}) {
       assertTrue(path, HuggingFacePaths.isApi(path));
     }
     for (String path : new String[]{
         "/api/whoami-v2", "/api/settings/repositories", "/api/notifications", "/api/organizations/openai/members",
         "/api/organizations/openai/settings/tokens", "/api/users/julien-c/billing/usage/live", "/api/jobs/openai",
         "/api/kernels/kernels-community/megablocks/xet-read-token/main", "/api/models/a/b/xet-write-token/main",
+        "/api/spaces/owner/app/jwt", "/api/spaces/owner/app/variables", "/api/spaces/owner/app/secrets",
+        "/api/spaces/owner/app/logs/run", "/api/models/owner/repo/user-access-report",
+        "/api/models/owner/repo/settings", "/api/models/owner/repo/auth-check", "/api/datasets/owner/ds/settings",
+        "/api/models/a/b/revision/main/extra", "/api/models/a/b/refs/extra",
         "/api/buckets/a/b", "/api/modelsx", "/api/organizations/openai/overview/x"}) {
       assertFalse(path, HuggingFacePaths.isApi(path));
     }

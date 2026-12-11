@@ -38,6 +38,8 @@ public final class HuggingFacePaths
    */
   private static final String SLASHED_REVISION = "refs/(?:pr|convert)/[^/]+";
 
+  private static final String REVISION = "(?:" + SLASHED_REVISION + "|[^/]+)";
+
   /**
    * The repository id is {@code owner/name}, or a legacy {@code name} when that does not fit: so
    * {@code /owner/resolve/resolve/main/x} is repository {@code owner/resolve}, not {@code owner} at revision
@@ -55,7 +57,15 @@ public final class HuggingFacePaths
    * XET token endpoints, which this repository answers itself (see {@link #XET_TOKEN_REGEX}).
    */
   public static final String API_REGEX = "^/api/(?:"
-      + "(?:models|datasets|spaces|kernels)(?:/(?!.*/xet-[a-z]+-token(?:/|$)).+)?"
+      + "(?:models|datasets|spaces|kernels)"
+      + "(?:/[^/]+(?:/[^/]+)?"
+      + "(?:/(?:revision/" + REVISION
+      + "|tree/" + REVISION + "(?:/.*)?"
+      + "|commits/" + REVISION
+      + "|refs"
+      + "|safetensors-metadata/.+"
+      + "|parquet(?:/.*)?"
+      + "))?)?"
       + "|(?:organizations|users)/[^/]+/overview"
       + ")$";
 
