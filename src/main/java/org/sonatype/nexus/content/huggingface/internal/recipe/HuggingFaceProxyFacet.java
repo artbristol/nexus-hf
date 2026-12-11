@@ -438,8 +438,8 @@ public class HuggingFaceProxyFacet
   }
 
   /**
-   * The SSRF protection that the regular proxy path applies, for the requests this facet makes directly. (Redirect
-   * targets are checked by the HTTP client.)
+   * The SSRF protection that the regular proxy path applies, for the requests this facet makes directly and for
+   * redirects followed manually in {@link #execute}. (Other redirect targets are checked by the HTTP client.)
    */
   private void validateRemoteHost(final URI uri) throws RemoteBlockedIOException {
     if (uri.getHost() == null) {
@@ -815,7 +815,8 @@ public class HuggingFaceProxyFacet
         return response;
       }
       HttpClientUtils.closeQuietly(response);
-      URI next = current.getURI().resolve(location);
+      URI next = resolveRedirect(current.getURI(), location);
+      validateRemoteHost(next);
       HttpRequestBase redirected = sameMethod(current, next);
       redirected.setHeaders(current.getAllHeaders());
       if (!isRemoteHost(next)) {
@@ -831,8 +832,23 @@ public class HuggingFaceProxyFacet
   }
 
   private boolean isRemoteHost(final URI uri) {
-    URI remote = getRemoteUrl();
-    return uri.getHost() != null && uri.getHost().equalsIgnoreCase(remote.getHost()) && port(uri) == port(remote);
+    return isSameOrigin(uri, getRemoteUrl());
+  }
+
+  @VisibleForTesting
+  static boolean isSameOrigin(final URI a, final URI b) {
+    return a.getScheme() != null && a.getScheme().equalsIgnoreCase(b.getScheme())
+        && a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost())
+        && port(a) == port(b);
+  }
+
+  private static URI resolveRedirect(final URI base, final String location) throws IOException {
+    try {
+      return base.resolve(location);
+    }
+    catch (IllegalArgumentException e) {
+      throw new IOException("Invalid redirect location " + location + " from " + base, e);
+    }
   }
 
   private static int port(final URI uri) {
