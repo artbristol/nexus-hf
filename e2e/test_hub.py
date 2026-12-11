@@ -265,7 +265,10 @@ def test_listings_and_publisher_overviews(repository, relay):
 
 
 @pytest.mark.parametrize("path", ["api/whoami-v2", "api/settings/repositories", "api/notifications",
-                                  "api/organizations/openai/members", "api/jobs/openai"])
+                                  "api/organizations/openai/members", "api/jobs/openai",
+                                  "api/spaces/owner/app/jwt", "api/spaces/owner/app/variables",
+                                  "api/spaces/owner/app/logs/run", "api/models/owner/repo/user-access-report",
+                                  "api/models/owner/repo/settings"])
 def test_identity_endpoints_are_not_proxied(repository, relay, path):
     """The repository's own Hub token must not be usable, or revealed, through the proxy."""
     mark = relay.mark()
