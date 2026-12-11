@@ -18,7 +18,7 @@ import pytest
 from huggingface_hub import HfApi, get_hf_file_metadata, hf_hub_download, hf_hub_url, snapshot_download
 
 from conftest import XET_REALM, sha256
-from relay import Fault, Rule
+from relay import Fault, MARKER_TOKEN, Rule
 
 TINY = "hf-internal-testing/tiny-random-gpt2"
 TINY_COMMIT = "71034c5d8bde858ff824298bdedc65515b97d2b9"
@@ -223,3 +223,31 @@ def test_blocked_remote_fetches_nothing_from_xet_storage(nexus, repository, rela
     assert http(headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + file_hash,
                 {"Authorization": "Bearer " + headers["X-Xet-Access-Token"]})[0] == 503
     assert relay.since(mark) == [], "a blocked remote is not contacted, XET storage included"
+
+
+@pytest.mark.repo(xet=True, bearer_token=MARKER_TOKEN)
+def test_xet_bearer_tokens_are_not_sent_across_hosts(repository, relay, reader):
+    # upstreamToken(): cross-host redirect must drop the Hub bearer token
+    mark = relay.mark()
+    relay.inject(Fault(status=302, headers={"Location": relay.cdn_url + "__cdn/https%3A%2F%2Fexample.invalid%2Fxet-token"}),
+                 cdn=False, path="/xet-read-token/")
+    relay.inject(Fault(status=404), cdn=True, path="/xet-token")
+    http(repository.url + "/api/models/%s/xet-read-token/%s" % (TINY, TINY_COMMIT), {"Authorization": reader.basic})
+    redirected = [r for r in relay.since(mark, cdn=True) if r.path.endswith("/xet-token")]
+    assert len(redirected) == 1 and not redirected[0].auth, "Hub token must not be sent across hosts"
+
+    # fetchReconstruction(): cross-host redirect must drop the upstream XET storage token
+    relay.clear_faults()
+    status, headers, _ = http(repository.url + "/api/models/%s/xet-read-token/%s" % (TINY, TINY_COMMIT),
+                              {"Authorization": reader.basic})
+    assert status == 200
+    file_hash = get_hf_file_metadata(hf_hub_url(TINY, "model.safetensors", endpoint=reader.endpoint),
+                                     token=False).xet_file_data.file_hash
+    mark = relay.mark()
+    relay.inject(Fault(status=302, headers={"Location": relay.base_url + "__cdn/https%3A%2F%2Fexample.invalid%2Frecon"}),
+                 cdn=True, path="/reconstructions/")
+    relay.inject(Fault(status=404), cdn=True, path="/recon")
+    http(headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + file_hash,
+         {"Authorization": "Bearer " + headers["X-Xet-Access-Token"]})
+    redirected = [r for r in relay.since(mark) if r.path.endswith("/recon")]
+    assert len(redirected) == 1 and not redirected[0].auth, "XET storage token must not be sent across hosts"
