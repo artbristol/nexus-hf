@@ -194,9 +194,11 @@ public class HuggingFaceProxyRecipe
         new ActionMatcher(HttpMethods.GET, HttpMethods.HEAD), new RegexMatcher(HuggingFacePaths.FILE_REGEX))));
     builder.route(proxyRoute(and(
         new ActionMatcher(HttpMethods.GET), new RegexMatcher(HuggingFacePaths.API_REGEX))));
+    builder.route(xetRoute(
+        and(new ActionMatcher(HttpMethods.GET), new RegexMatcher(HuggingFacePaths.XET_TOKEN_REGEX)), true));
     for (String xetPath : new String[]{
-        HuggingFacePaths.XET_TOKEN_REGEX, HuggingFacePaths.XET_RECONSTRUCTION_REGEX, HuggingFacePaths.XET_XORB_REGEX}) {
-      builder.route(xetRoute(and(new ActionMatcher(HttpMethods.GET), new RegexMatcher(xetPath))));
+        HuggingFacePaths.XET_RECONSTRUCTION_REGEX, HuggingFacePaths.XET_XORB_REGEX}) {
+      builder.route(xetRoute(and(new ActionMatcher(HttpMethods.GET), new RegexMatcher(xetPath)), false));
     }
     builder.defaultHandlers(notFound());
     facet.configure(builder.create());
@@ -207,11 +209,15 @@ public class HuggingFaceProxyRecipe
    * XET endpoints, answered by {@link HuggingFaceXetFacet}. Xorb ranges are answered whole: the client asks for each
    * with the range it was given, which is all of it.
    */
-  private Route xetRoute(final Matcher matcher) {
-    return new Route.Builder()
+  private Route xetRoute(final Matcher matcher, final boolean withRoutingRule) {
+    Route.Builder route = new Route.Builder()
         .matcher(matcher)
         .handler(timingHandler)
-        .handler(securityHandler)
+        .handler(securityHandler);
+    if (withRoutingRule) {
+      route.handler(routingRuleHandler);
+    }
+    return route
         .handler(exceptionHandler)
         .handler(handlerContributor)
         .handler(huggingFaceErrorHandler)

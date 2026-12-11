@@ -30,7 +30,7 @@ class Nexus:
             raise AssertionError("%s %s -> %d %s" % (method, path, e.code, e.read()[:300])) from None
 
     def create_proxy(self, name, remote_url, metadata_max_age=1440, auto_block=False, timeout=None, blocked=False,
-                     xet=False, bearer_token=None):
+                     xet=False, bearer_token=None, routing_rule=None):
         http_client = {"blocked": blocked, "autoBlock": auto_block}
         if timeout is not None:
             # retries: 0 so that a failure costs the Hub one request, not several
@@ -38,18 +38,19 @@ class Nexus:
         if bearer_token is not None:
             http_client["authentication"] = {"type": "bearerToken", "bearerToken": bearer_token}
         self.call("POST", "/service/rest/v1/repositories/huggingface/proxy", self._proxy_body(
-            name, remote_url, metadata_max_age, http_client, xet))
+            name, remote_url, metadata_max_age, http_client, xet, routing_rule))
 
-    def update_proxy(self, name, remote_url, metadata_max_age=1440, auto_block=False, blocked=False, xet=False):
+    def update_proxy(self, name, remote_url, metadata_max_age=1440, auto_block=False, blocked=False, xet=False,
+                     routing_rule=None):
         self.call("PUT", "/service/rest/v1/repositories/huggingface/proxy/" + name, self._proxy_body(
-            name, remote_url, metadata_max_age, {"blocked": blocked, "autoBlock": auto_block}, xet))
+            name, remote_url, metadata_max_age, {"blocked": blocked, "autoBlock": auto_block}, xet, routing_rule))
 
     def proxy(self, name):
         return self.call("GET", "/service/rest/v1/repositories/huggingface/proxy/" + name)
 
     @staticmethod
-    def _proxy_body(name, remote_url, metadata_max_age, http_client, xet):
-        return {
+    def _proxy_body(name, remote_url, metadata_max_age, http_client, xet, routing_rule=None):
+        body = {
             "name": name,
             "online": True,
             "storage": {"blobStoreName": "default", "strictContentTypeValidation": True},
@@ -58,6 +59,16 @@ class Nexus:
             "httpClient": http_client,
             "xet": {"enabled": xet},
         }
+        if routing_rule is not None:
+            body["routingRuleName"] = routing_rule
+        return body
+
+    def create_routing_rule(self, name, mode, matchers):
+        self.call("POST", "/service/rest/v1/routing-rules", {
+            "name": name, "description": "e2e", "mode": mode, "matchers": matchers})
+
+    def delete_routing_rule(self, name):
+        self.call("DELETE", "/service/rest/v1/routing-rules/" + name)
 
     def delete_repository(self, name):
         self.call("DELETE", "/service/rest/v1/repositories/" + name)
