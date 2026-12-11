@@ -78,6 +78,8 @@ import jakarta.validation.ValidationException;
 import org.apache.http.Header;
 import org.apache.http.HttpResponse;
 import org.apache.http.client.HttpClient;
+import org.apache.http.client.config.RequestConfig;
+import org.apache.http.client.methods.Configurable;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.utils.HttpClientUtils;
 import org.apache.shiro.subject.PrincipalCollection;
@@ -142,6 +144,8 @@ public class HuggingFaceXetFacet
   private static final long TOKEN_MARGIN_SECONDS = 60;
 
   private static final int TOO_MANY_REQUESTS = 429;
+
+  private static final int MAX_REDIRECTS = 5;
 
   private static final Pattern RANGE = Pattern.compile("^bytes=(\\d+)-(\\d*)$");
 
@@ -434,10 +438,7 @@ public class HuggingFaceXetFacet
     while (body == null) {
       UpstreamToken token = upstreamToken(repo);
       URI uri = URI.create(token.casUrl() + (v2 ? "/v2/reconstructions/" : "/v1/reconstructions/") + fileHash);
-      validateRemoteHost(uri);
-      HttpGet get = new HttpGet(uri);
-      get.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token.accessToken());
-      HttpResponse response = httpClient().execute(get);
+      HttpResponse response = executeWithBearer(uri, token.accessToken());
       try {
         int status = response.getStatusLine().getStatusCode();
         if (status == HttpStatus.OK) {
@@ -629,13 +630,7 @@ public class HuggingFaceXetFacet
     }
     URI uri = remoteUrl().resolve(
         HuggingFacePaths.encodeSlashedRevision(escapeHelper.uriSegments(repo.xetTokenPath().substring(1))));
-    validateRemoteHost(uri);
-    HttpGet get = new HttpGet(uri);
-    String hubToken = facet(HttpClientFacet.class).getBearerToken();
-    if (hubToken != null) {
-      get.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + hubToken);
-    }
-    HttpResponse response = httpClient().execute(get);
+    HttpResponse response = executeWithBearer(uri, facet(HttpClientFacet.class).getBearerToken());
     try {
       int status = response.getStatusLine().getStatusCode();
       if (status == HttpStatus.OK) {
@@ -671,6 +666,69 @@ public class HuggingFaceXetFacet
     finally {
       HttpClientUtils.closeQuietly(response);
     }
+  }
+
+  /**
+   * Executes a {@code GET} with an optional bearer token, following same-origin redirects ourselves so the token is
+   * never sent to another host, and validating every redirect target against SSRF.
+   */
+  private HttpResponse executeWithBearer(final URI uri, @Nullable final String bearerToken) throws IOException {
+    validateRemoteHost(uri);
+    HttpClient client = httpClient();
+    if (bearerToken == null) {
+      return client.execute(new HttpGet(uri));
+    }
+    RequestConfig defaults = client instanceof Configurable configurable ? configurable.getConfig() : null;
+    RequestConfig noRedirects = (defaults != null ? RequestConfig.copy(defaults) : RequestConfig.custom())
+        .setRedirectsEnabled(false)
+        .build();
+    URI currentUri = uri;
+    for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      HttpGet get = new HttpGet(currentUri);
+      get.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken);
+      get.setConfig(noRedirects);
+      HttpResponse response = client.execute(get);
+      String location = headerValue(response, HttpHeaders.LOCATION);
+      if (!isRedirect(response.getStatusLine().getStatusCode()) || location == null) {
+        return response;
+      }
+      HttpClientUtils.closeQuietly(response);
+      URI next = resolveRedirect(currentUri, location);
+      validateRemoteHost(next);
+      if (!isSameOrigin(uri, next)) {
+        HttpGet redirected = new HttpGet(next);
+        if (defaults != null) {
+          redirected.setConfig(RequestConfig.copy(defaults).setRedirectsEnabled(true).build());
+        }
+        return client.execute(redirected);
+      }
+      currentUri = next;
+    }
+    throw new IOException("Too many redirects requesting " + uri);
+  }
+
+  private static boolean isRedirect(final int status) {
+    return status == HttpStatus.MOVED_PERMANENTLY || status == HttpStatus.MOVED_TEMPORARILY
+        || status == HttpStatus.SEE_OTHER || status == HttpStatus.TEMPORARY_REDIRECT || status == 308;
+  }
+
+  private static URI resolveRedirect(final URI base, final String location) throws IOException {
+    try {
+      return base.resolve(location);
+    }
+    catch (IllegalArgumentException e) {
+      throw new IOException("Invalid redirect location " + location + " from " + base, e);
+    }
+  }
+
+  private static boolean isSameOrigin(final URI a, final URI b) {
+    return a.getScheme() != null && a.getScheme().equalsIgnoreCase(b.getScheme())
+        && a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost())
+        && port(a) == port(b);
+  }
+
+  private static int port(final URI uri) {
+    return uri.getPort() != -1 ? uri.getPort() : "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
   }
 
   /**
