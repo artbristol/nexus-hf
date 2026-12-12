@@ -100,18 +100,26 @@ public class HuggingFacePathsTest
 
   @Test
   public void parsesSlashedRevisions() {
+    assertEquals(new FileRef(RepoType.MODEL, "openai-community/gpt2", "refs/heads/main", "config.json"),
+        HuggingFacePaths.parseFile("/openai-community/gpt2/resolve/refs/heads/main/config.json").orElseThrow());
+    assertEquals(new FileRef(RepoType.MODEL, "openai-community/gpt2", "refs/tags/v1.0", "config.json"),
+        HuggingFacePaths.parseFile("/openai-community/gpt2/resolve/refs/tags/v1.0/config.json").orElseThrow());
     assertEquals(new FileRef(RepoType.MODEL, "openai-community/gpt2", "refs/pr/1", "config.json"),
         HuggingFacePaths.parseFile("/openai-community/gpt2/resolve/refs/pr/1/config.json").orElseThrow());
     assertEquals(new FileRef(RepoType.DATASET, "stanfordnlp/imdb", "refs/convert/parquet", "plain_text/x.parquet"),
         HuggingFacePaths.parseFile("/datasets/stanfordnlp/imdb/resolve/refs/convert/parquet/plain_text/x.parquet")
             .orElseThrow());
     // a plain branch named like a directory is still a one-segment revision
-    assertEquals(new FileRef(RepoType.MODEL, "owner/name", "refs", "heads/x"),
-        HuggingFacePaths.parseFile("/owner/name/resolve/refs/heads/x").orElseThrow());
+    assertEquals(new FileRef(RepoType.MODEL, "owner/name", "refs", "other/x"),
+        HuggingFacePaths.parseFile("/owner/name/resolve/refs/other/x").orElseThrow());
   }
 
   @Test
   public void encodesSlashedRevisions() {
+    assertEquals("openai-community/gpt2/resolve/refs%2Fheads%2Fmain/config.json",
+        HuggingFacePaths.encodeSlashedRevision("openai-community/gpt2/resolve/refs/heads/main/config.json"));
+    assertEquals("openai-community/gpt2/resolve/refs%2Ftags%2Fv1.0/config.json",
+        HuggingFacePaths.encodeSlashedRevision("openai-community/gpt2/resolve/refs/tags/v1.0/config.json"));
     assertEquals("openai-community/gpt2/resolve/refs%2Fpr%2F1/config.json",
         HuggingFacePaths.encodeSlashedRevision("openai-community/gpt2/resolve/refs/pr/1/config.json"));
     assertEquals("api/models/openai-community/gpt2/revision/refs%2Fpr%2F1",
@@ -175,6 +183,10 @@ public class HuggingFacePathsTest
             .orElseThrow());
     assertEquals(new RepoRef(RepoType.DATASET, "a/b", "refs/convert/parquet"),
         HuggingFacePaths.parseXetToken("/api/datasets/a/b/xet-read-token/refs/convert/parquet").orElseThrow());
+    assertEquals(new RepoRef(RepoType.MODEL, "a/b", "refs/heads/main"),
+        HuggingFacePaths.parseXetToken("/api/models/a/b/xet-read-token/refs/heads/main").orElseThrow());
+    assertEquals(new RepoRef(RepoType.MODEL, "a/b", "refs/tags/v1.0"),
+        HuggingFacePaths.parseXetToken("/api/models/a/b/xet-read-token/refs/tags/v1.0").orElseThrow());
     assertEquals(new RepoRef(RepoType.KERNEL, "gpt2", "main"),
         HuggingFacePaths.parseXetToken("/api/kernels/gpt2/xet-read-token/main").orElseThrow());
     RepoRef space = HuggingFacePaths.parseXetToken("/api/spaces/a/b/xet-read-token/main").orElseThrow();

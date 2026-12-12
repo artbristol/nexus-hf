@@ -36,7 +36,7 @@ public final class HuggingFacePaths
    * Revisions that contain slashes. Clients send them encoded ({@code refs%2Fpr%2F1}), but the path seen by the
    * repository is decoded.
    */
-  private static final String SLASHED_REVISION = "refs/(?:pr|convert)/[^/]+";
+  private static final String SLASHED_REVISION = "refs/(?:heads|tags|pr|convert)/[^/]+";
 
   /**
    * The repository id is {@code owner/name}, or a legacy {@code name} when that does not fit: so
@@ -47,7 +47,7 @@ public final class HuggingFacePaths
       "^/(?:(datasets|spaces|kernels)/)?([^/]+(?:/[^/]+)?)/resolve/(" + SLASHED_REVISION + "|[^/]+)/(.+)$";
 
   private static final Pattern SLASHED_REVISION_PATTERN =
-      Pattern.compile("(/(?:resolve|revision|tree|paths-info|commits|xet-read-token)/)refs/(pr|convert)/");
+      Pattern.compile("(/(?:resolve|revision|tree|paths-info|commits|xet-read-token)/)refs/(heads|tags|pr|convert)/");
 
   /**
    * The read-only Hub API that clients need to find and download repositories. Everything else stays unproxied, in
@@ -290,8 +290,8 @@ public final class HuggingFacePaths
   }
 
   /**
-   * Re-encodes the slashes of a {@code refs/pr/N} or {@code refs/convert/X} revision in an (otherwise escaped) URL path,
-   * as the Hub expects them.
+   * Re-encodes the slashes of a {@code refs/heads/...}, {@code refs/tags/...}, {@code refs/pr/N}, or
+   * {@code refs/convert/X} revision in an (otherwise escaped) URL path, as the Hub expects them.
    */
   public static String encodeSlashedRevision(final String path) {
     return SLASHED_REVISION_PATTERN.matcher(path).replaceFirst("$1refs%2F$2%2F");
