@@ -76,6 +76,22 @@ def test_corrupt_content_is_never_served_complete_nor_cached(repository, relay, 
     assert sha256(download(repository, tmp_path, TINY, WEIGHTS)) == weights_sha256
 
 
+def test_oversized_body_is_never_served_complete_nor_cached(repository, relay, tmp_path, weights_sha256):
+    import hashlib
+    from http.client import HTTPException
+    relay.inject(Fault(extra_bytes=100_000), cdn=True)
+    try:
+        status, _, body = http(weights_url(repository))
+        assert status != 200 or hashlib.sha256(body).hexdigest() == weights_sha256, \
+            "an oversized body must not be served complete"
+    except (urllib.error.URLError, HTTPException, OSError):
+        pass
+    time.sleep(2)
+    assert not [a for a in repository.file_assets() if a["path"].endswith("/" + WEIGHTS)], "nothing corrupt cached"
+    assert sha256(download(repository, tmp_path, TINY, WEIGHTS)) == weights_sha256
+    assert wait_for_stored(repository, "/" + WEIGHTS)
+
+
 # --- streaming
 
 def timed_get(url, results, index, headers=None):

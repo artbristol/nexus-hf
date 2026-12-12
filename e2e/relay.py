@@ -52,6 +52,7 @@ class Fault:
     stall_seconds: float = 0
     bytes_per_second: Optional[int] = None
     strip_headers: tuple = ()             # remove these headers from the Hub's response
+    extra_bytes: int = 0                  # append N zero bytes to the response body
 
 
 @dataclass
@@ -241,6 +242,8 @@ class Relay:
             def _respond(self, response, payload, fault):
                 if fault.corrupt and payload:
                     payload = payload[:-1] + bytes([payload[-1] ^ 1])
+                if fault.extra_bytes > 0 and self.command != "HEAD":
+                    payload = payload + b"\0" * fault.extra_bytes
                 self.send_response(response.status)
                 stripped = {h.lower() for h in fault.strip_headers}
                 for name, value in response.getheaders():
