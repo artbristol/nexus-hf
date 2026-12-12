@@ -122,6 +122,20 @@ public class HuggingFacePathsTest
         HuggingFacePaths.encodeSlashedRevision("api/models/a/b/xet-read-token/refs/pr/3"));
     assertEquals("owner/name/resolve/main/refs/pr/1",
         HuggingFacePaths.encodeSlashedRevision("owner/name/resolve/main/refs/pr/1"));
+    assertEquals("owner/name/resolve/main/docs/tree/refs/pr/1/readme.md",
+        HuggingFacePaths.encodeSlashedRevision("owner/name/resolve/main/docs/tree/refs/pr/1/readme.md"));
+    assertEquals("owner/name/resolve/main/resolve/refs/pr/1/readme.md",
+        HuggingFacePaths.encodeSlashedRevision("owner/name/resolve/main/resolve/refs/pr/1/readme.md"));
+    assertEquals("gpt2/resolve/main/resolve/refs/convert/parquet/x",
+        HuggingFacePaths.encodeSlashedRevision("gpt2/resolve/main/resolve/refs/convert/parquet/x"));
+    assertEquals("api/models/a/b/tree/main/tree/refs/pr/1",
+        HuggingFacePaths.encodeSlashedRevision("api/models/a/b/tree/main/tree/refs/pr/1"));
+    assertEquals("gpt2/resolve/refs%2Fpr%2F1/config.json",
+        HuggingFacePaths.encodeSlashedRevision("gpt2/resolve/refs/pr/1/config.json"));
+    assertEquals("owner/resolve/resolve/refs%2Fpr%2F1/x",
+        HuggingFacePaths.encodeSlashedRevision("owner/resolve/resolve/refs/pr/1/x"));
+    assertEquals("/openai-community/gpt2/resolve/refs%2Fpr%2F1/config.json",
+        HuggingFacePaths.encodeSlashedRevision("/openai-community/gpt2/resolve/refs/pr/1/config.json"));
   }
 
   @Test

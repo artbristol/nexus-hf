@@ -46,8 +46,11 @@ public final class HuggingFacePaths
   public static final String FILE_REGEX =
       "^/(?:(datasets|spaces|kernels)/)?([^/]+(?:/[^/]+)?)/resolve/(" + SLASHED_REVISION + "|[^/]+)/(.+)$";
 
-  private static final Pattern SLASHED_REVISION_PATTERN =
-      Pattern.compile("(/(?:resolve|revision|tree|paths-info|commits|xet-read-token)/)refs/(pr|convert)/");
+  private static final Pattern SLASHED_REVISION_PATTERN = Pattern.compile(
+      "^(/?(?:"
+          + "(?:(?:datasets|spaces|kernels)/)?[^/]+(?:/[^/]+)?/resolve/"
+          + "|api/(?:models|datasets|spaces|kernels)/[^/]+(?:/[^/]+)?/(?:revision|tree|paths-info|commits|xet-read-token)/"
+          + "))refs/(pr|convert)/");
 
   /**
    * The read-only Hub API that clients need to find and download repositories. Everything else stays unproxied, in
