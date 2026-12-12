@@ -31,7 +31,9 @@ import org.sonatype.nexus.repository.routing.RoutingRuleHandler;
 import org.sonatype.nexus.repository.security.SecurityHandler;
 import org.sonatype.nexus.repository.types.ProxyType;
 import org.sonatype.nexus.repository.view.ConfigurableViewFacet;
+import org.sonatype.nexus.repository.view.Handler;
 import org.sonatype.nexus.repository.view.Matcher;
+import org.sonatype.nexus.repository.view.Request;
 import org.sonatype.nexus.repository.view.Route;
 import org.sonatype.nexus.repository.view.Router;
 import org.sonatype.nexus.repository.view.ViewFacet;
@@ -190,10 +192,12 @@ public class HuggingFaceProxyRecipe
 
   private ViewFacet configure(final ConfigurableViewFacet facet) {
     Router.Builder builder = new Router.Builder();
-    builder.route(proxyRoute(and(
-        new ActionMatcher(HttpMethods.GET, HttpMethods.HEAD), new RegexMatcher(HuggingFacePaths.FILE_REGEX))));
-    builder.route(proxyRoute(and(
-        new ActionMatcher(HttpMethods.GET), new RegexMatcher(HuggingFacePaths.API_REGEX))));
+    builder.route(proxyRoute(
+        and(new ActionMatcher(HttpMethods.GET, HttpMethods.HEAD), new RegexMatcher(HuggingFacePaths.FILE_REGEX)),
+        negativeCacheHandler));
+    builder.route(proxyRoute(
+        and(new ActionMatcher(HttpMethods.GET), new RegexMatcher(HuggingFacePaths.API_REGEX)),
+        apiNegativeCacheHandler()));
     for (String xetPath : new String[]{
         HuggingFacePaths.XET_TOKEN_REGEX, HuggingFacePaths.XET_RECONSTRUCTION_REGEX, HuggingFacePaths.XET_XORB_REGEX}) {
       builder.route(xetRoute(and(new ActionMatcher(HttpMethods.GET), new RegexMatcher(xetPath))));
@@ -220,7 +224,14 @@ public class HuggingFaceProxyRecipe
         .create();
   }
 
-  private Route proxyRoute(final Matcher matcher) {
+  private Handler apiNegativeCacheHandler() {
+    return context -> {
+      String query = context.getRequest().getAttributes().get(Request.RAW_QUERY_STRING_ATTR, String.class);
+      return query != null && !query.isEmpty() ? context.proceed() : negativeCacheHandler.handle(context);
+    };
+  }
+
+  private Route proxyRoute(final Matcher matcher, final Handler negativeCache) {
     return new Route.Builder()
         .matcher(matcher)
         .handler(timingHandler)
@@ -229,7 +240,7 @@ public class HuggingFaceProxyRecipe
         .handler(exceptionHandler)
         .handler(handlerContributor)
         .handler(huggingFaceErrorHandler)
-        .handler(negativeCacheHandler)
+        .handler(negativeCache)
         .handler(conditionalRequestHandler)
         .handler(partialFetchHandler)
         .handler(contentHeadersHandler)
