@@ -6,6 +6,8 @@
  */
 package org.sonatype.nexus.content.huggingface.internal.recipe;
 
+import java.net.URI;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
@@ -38,5 +40,18 @@ public class HuggingFaceProxyFacetTest
     assertEquals("1389-8N8", HuggingFaceProxyFacet.normalizeEtag("W/\"1389-8N8\""));
     assertEquals("abc", HuggingFaceProxyFacet.normalizeEtag("abc"));
     assertNull(HuggingFaceProxyFacet.normalizeEtag(null));
+  }
+
+  @Test
+  public void encodesInvalidQueryCharactersWithoutDroppingValidEscapes() throws Exception {
+    assertEquals("search=gpt%202&limit=1", HuggingFaceProxyFacet.encodeQuery("search=gpt%202&limit=1"));
+    assertEquals("search=a%7Cb&filter=%7Bx%7D%5By%5D",
+        HuggingFaceProxyFacet.encodeQuery("search=a|b&filter={x}[y]"));
+    assertEquals("q=100%25%20ok%20%C3%A9", HuggingFaceProxyFacet.encodeQuery("q=100%%20ok é"));
+    for (String q : new String[]{
+        "search=a|b", "filter={x}[y]^`", "q=100%", "search=café", "a=1&b=2/3?4:5@6"}) {
+      URI uri = new URI("https://huggingface.co/api/models?" + HuggingFaceProxyFacet.encodeQuery(q));
+      assertTrue(uri.getRawQuery() != null && !uri.getRawQuery().isEmpty());
+    }
   }
 }

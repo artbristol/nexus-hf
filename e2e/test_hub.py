@@ -5,8 +5,10 @@ what the Hub says, and what Nexus has cached must not need the Hub again.
 All repositories used are tiny; the whole module downloads a few MB.
 """
 
+import http.client as http_client
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pytest
@@ -271,3 +273,17 @@ def test_identity_endpoints_are_not_proxied(repository, relay, path):
     mark = relay.mark()
     assert http(repository.url + "/" + path)[0] == 404
     assert relay.since(mark) == []
+
+
+def test_api_query_with_unescaped_uri_characters_is_not_dropped(repository, relay):
+    parsed = urllib.parse.urlsplit(repository.url)
+    mark = relay.mark()
+    conn = http_client.HTTPConnection(parsed.hostname, parsed.port, timeout=60)
+    try:
+        conn.request("GET", parsed.path + "/api/models?search=a|b&limit=1")
+        response = conn.getresponse()
+        response.read()
+        assert response.status == 200
+    finally:
+        conn.close()
+    assert [r for r in relay.since(mark) if "search=a%7Cb&limit=1" in r.path]
