@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -327,33 +328,34 @@ public class HuggingFaceProxyFacet
     URI uri = getRemoteUrl().resolve(getUrl(context));
     validateRemoteHost(uri);
     HttpGet request = new HttpGet(uri);
-    HttpResponse response = execute(context, client, request);
-    int status = response.getStatusLine().getStatusCode();
+    ActiveRequest active = executeTracking(context, client, request);
+    int status = active.response().getStatusLine().getStatusCode();
     if (status != HttpStatus.SC_OK) {
       try {
         if (isHubClientError(status)) {
-          throw hubError(response);
+          throw hubError(active.response());
         }
-        mayThrowProxyServiceException(response);
+        mayThrowProxyServiceException(active.response());
         log.warn("Unexpected upstream status {} for {}", status, uri);
         return null;
       }
       finally {
-        request.abort();
+        active.abort();
       }
     }
 
     StreamingDownload download;
     try {
       download = new StreamingDownload(
-          Files.createTempFile("huggingface-", ".part"), info, headerValue(response, HttpHeaders.CONTENT_TYPE));
+          Files.createTempFile("huggingface-", ".part"), info,
+          headerValue(active.response(), HttpHeaders.CONTENT_TYPE));
     }
     catch (IOException e) {
-      request.abort();
+      active.abort();
       throw e;
     }
     CacheInfo cacheInfo = getCacheController(context).current();
-    downloadExecutor.execute(() -> runDownload(context, file, download, client, request, response, cacheInfo, slot));
+    downloadExecutor.execute(() -> runDownload(context, file, download, client, uri, active, cacheInfo, slot));
     return download;
   }
 
@@ -364,30 +366,50 @@ public class HuggingFaceProxyFacet
       final Context context,
       final HttpClient client,
       final URI uri,
-      final HttpResponse first)
+      final AtomicReference<ActiveRequest> current)
   {
     AtomicBoolean firstUsed = new AtomicBoolean();
     return offset -> {
       if (!firstUsed.getAndSet(true)) {
-        return first.getEntity().getContent();
+        return current.get().response().getEntity().getContent();
+      }
+      ActiveRequest prev = current.getAndSet(null);
+      if (prev != null) {
+        prev.abort();
       }
       log.debug("Resuming download of {} at byte {}", uri, offset);
       HttpGet resume = new HttpGet(uri);
       if (offset > 0) {
         resume.setHeader(HttpHeaders.RANGE, "bytes=" + offset + "-");
       }
-      HttpResponse response = execute(context, client, resume);
-      int status = response.getStatusLine().getStatusCode();
+      ActiveRequest next = executeTracking(context, client, resume);
+      current.set(next);
+      int status = next.response().getStatusLine().getStatusCode();
       if (status == HttpStatus.SC_PARTIAL_CONTENT) {
-        return response.getEntity().getContent();
+        try {
+          return next.response().getEntity().getContent();
+        }
+        catch (IOException | RuntimeException e) {
+          next.abort();
+          current.compareAndSet(next, null);
+          throw e;
+        }
       }
       if (status == HttpStatus.SC_OK) {
         // range not supported, or not asked for: skip what we have
-        InputStream in = response.getEntity().getContent();
-        in.skipNBytes(offset);
-        return in;
+        try {
+          InputStream in = next.response().getEntity().getContent();
+          in.skipNBytes(offset);
+          return in;
+        }
+        catch (IOException | RuntimeException e) {
+          next.abort();
+          current.compareAndSet(next, null);
+          throw e;
+        }
       }
-      resume.abort();
+      next.abort();
+      current.compareAndSet(next, null);
       throw new IOException("Upstream answered " + status + " resuming " + uri + " at " + offset);
     };
   }
@@ -397,14 +419,15 @@ public class HuggingFaceProxyFacet
       final FileRef file,
       final StreamingDownload download,
       final HttpClient client,
-      final HttpGet request,
-      final HttpResponse response,
+      final URI uri,
+      final ActiveRequest first,
       final CacheInfo cacheInfo,
       final CompletableFuture<StreamingDownload> slot)
   {
+    AtomicReference<ActiveRequest> current = new AtomicReference<>(first);
     boolean complete = false;
     try {
-      download.download(upstreamBody(context, client, request.getURI(), response), MAX_RESUMES);
+      download.download(upstreamBody(context, client, uri, current), MAX_RESUMES);
       complete = true;
       content().putFile(file, download.file(), download.contentType(), cacheInfo);
       rememberContent(download.info(), file);
@@ -422,10 +445,27 @@ public class HuggingFaceProxyFacet
       catch (IOException e) {
         log.warn("Could not delete {}: {}", download.file(), e.toString());
       }
-      if (!complete) {
-        // closing would drain the rest of a possibly multi-GB body
-        request.abort();
+      ActiveRequest last = current.getAndSet(null);
+      if (last != null) {
+        if (complete) {
+          last.close();
+        }
+        else {
+          // aborting avoids draining the rest of a possibly multi-GB body
+          last.abort();
+        }
       }
+    }
+  }
+
+  private record ActiveRequest(HttpRequestBase request, HttpResponse response)
+  {
+    void abort() {
+      request.abort();
+      HttpClientUtils.closeQuietly(response);
+    }
+
+    void close() {
       HttpClientUtils.closeQuietly(response);
     }
   }
@@ -797,14 +837,20 @@ public class HuggingFaceProxyFacet
   protected HttpResponse execute(final Context context, final HttpClient client, final HttpRequestBase request)
       throws IOException
   {
+    return executeTracking(context, client, request).response();
+  }
+
+  private ActiveRequest executeTracking(final Context context, final HttpClient client, final HttpRequestBase request)
+      throws IOException
+  {
     String token = facet(HttpClientFacet.class).getBearerToken();
     if (token == null || !isRemoteHost(request.getURI())) {
-      return super.execute(context, client, request);
+      return new ActiveRequest(request, super.execute(context, client, request));
     }
     request.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     RequestConfig config = request.getConfig() != null ? request.getConfig() : withoutRedirects(client);
     if (request.getConfig() != null && !request.getConfig().isRedirectsEnabled()) {
-      return super.execute(context, client, request);
+      return new ActiveRequest(request, super.execute(context, client, request));
     }
     HttpRequestBase current = request;
     current.setConfig(RequestConfig.copy(config).setRedirectsEnabled(false).build());
@@ -812,7 +858,7 @@ public class HuggingFaceProxyFacet
       HttpResponse response = super.execute(context, client, current);
       String location = headerValue(response, HttpHeaders.LOCATION);
       if (!isRedirect(response.getStatusLine().getStatusCode()) || location == null) {
-        return response;
+        return new ActiveRequest(current, response);
       }
       HttpClientUtils.closeQuietly(response);
       URI next = current.getURI().resolve(location);
@@ -822,7 +868,7 @@ public class HuggingFaceProxyFacet
         // to the CDN: without the token, and the CDN's own redirects followed as usual
         redirected.removeHeaders(HttpHeaders.AUTHORIZATION);
         redirected.setConfig(RequestConfig.copy(config).setRedirectsEnabled(true).build());
-        return super.execute(context, client, redirected);
+        return new ActiveRequest(redirected, super.execute(context, client, redirected));
       }
       redirected.setConfig(current.getConfig());
       current = redirected;
