@@ -25,6 +25,7 @@ import org.sonatype.nexus.repository.httpclient.HttpClientFacet;
 import org.sonatype.nexus.repository.huggingface.HuggingFacePaths;
 import org.sonatype.nexus.repository.huggingface.internal.HuggingFaceFormat;
 import org.sonatype.nexus.repository.huggingface.internal.HuggingFaceSecurityFacet;
+import org.sonatype.nexus.repository.proxy.ProxyFacet;
 import org.sonatype.nexus.repository.proxy.ProxyHandler;
 import org.sonatype.nexus.repository.purge.PurgeUnusedFacet;
 import org.sonatype.nexus.repository.routing.RoutingRuleHandler;
@@ -194,6 +195,8 @@ public class HuggingFaceProxyRecipe
         new ActionMatcher(HttpMethods.GET, HttpMethods.HEAD), new RegexMatcher(HuggingFacePaths.FILE_REGEX))));
     builder.route(proxyRoute(and(
         new ActionMatcher(HttpMethods.GET), new RegexMatcher(HuggingFacePaths.API_REGEX))));
+    builder.route(pathsInfoRoute(and(
+        new ActionMatcher(HttpMethods.POST), new RegexMatcher(HuggingFacePaths.PATHS_INFO_REGEX))));
     for (String xetPath : new String[]{
         HuggingFacePaths.XET_TOKEN_REGEX, HuggingFacePaths.XET_RECONSTRUCTION_REGEX, HuggingFacePaths.XET_XORB_REGEX}) {
       builder.route(xetRoute(and(new ActionMatcher(HttpMethods.GET), new RegexMatcher(xetPath))));
@@ -217,6 +220,20 @@ public class HuggingFaceProxyRecipe
         .handler(huggingFaceErrorHandler)
         .handler(lastDownloadedHandler)
         .handler(xetHandler)
+        .create();
+  }
+
+  private Route pathsInfoRoute(final Matcher matcher) {
+    return new Route.Builder()
+        .matcher(matcher)
+        .handler(timingHandler)
+        .handler(securityHandler)
+        .handler(routingRuleHandler)
+        .handler(exceptionHandler)
+        .handler(handlerContributor)
+        .handler(huggingFaceErrorHandler)
+        .handler(lastDownloadedHandler)
+        .handler(context -> ((HuggingFaceProxyFacet) context.getRepository().facet(ProxyFacet.class)).pathsInfo(context))
         .create();
   }
 

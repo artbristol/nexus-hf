@@ -6,9 +6,13 @@
  */
 package org.sonatype.nexus.repository.huggingface.internal;
 
+import org.sonatype.nexus.repository.http.HttpMethods;
+import org.sonatype.nexus.repository.huggingface.HuggingFacePaths;
 import org.sonatype.nexus.repository.security.ContentPermissionChecker;
 import org.sonatype.nexus.repository.security.SecurityFacetSupport;
 import org.sonatype.nexus.repository.security.VariableResolverAdapter;
+import org.sonatype.nexus.repository.view.Request;
+import org.sonatype.nexus.security.BreadActions;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -31,5 +35,13 @@ public class HuggingFaceSecurityFacet
       final ContentPermissionChecker contentPermissionChecker)
   {
     super(securityContributor, variableResolverAdapter, contentPermissionChecker);
+  }
+
+  @Override
+  protected String action(final Request request) {
+    if (HttpMethods.POST.equals(request.getAction()) && HuggingFacePaths.isPathsInfo(request.getPath())) {
+      return BreadActions.READ;
+    }
+    return super.action(request);
   }
 }

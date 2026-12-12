@@ -74,7 +74,12 @@ public final class HuggingFacePaths
 
   public static final String XET_XORB_REGEX = "^/\\.xet/xorbs/([0-9a-f]{64})/([0-9]{1,12})-([0-9]{1,12})$";
 
+  public static final String PATHS_INFO_REGEX =
+      "^/api/(?:models|datasets|spaces|kernels)/[^/]+(?:/[^/]+)?/paths-info/(?:" + SLASHED_REVISION + "|[^/]+)$";
+
   private static final Pattern FILE_PATTERN = Pattern.compile(FILE_REGEX);
+
+  private static final Pattern PATHS_INFO_PATTERN = Pattern.compile(PATHS_INFO_REGEX);
 
   private static final Pattern XET_TOKEN_PATTERN = Pattern.compile(XET_TOKEN_REGEX);
 
@@ -280,6 +285,10 @@ public final class HuggingFacePaths
 
   public static boolean isApi(final String path) {
     return path.matches(API_REGEX);
+  }
+
+  public static boolean isPathsInfo(final String path) {
+    return PATHS_INFO_PATTERN.matcher(path).matches();
   }
 
   /**

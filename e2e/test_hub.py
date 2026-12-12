@@ -271,3 +271,13 @@ def test_identity_endpoints_are_not_proxied(repository, relay, path):
     mark = relay.mark()
     assert http(repository.url + "/" + path)[0] == 404
     assert relay.since(mark) == []
+
+
+def test_get_paths_info_matches_the_hub(repository, relay):
+    expected = hub(relay).get_paths_info(TINY, ["config.json", "model.safetensors"], revision=TINY_COMMIT)
+    actual = proxied(repository).get_paths_info(TINY, ["config.json", "model.safetensors"], revision=TINY_COMMIT)
+    assert [(p.path, p.size, p.blob_id, p.lfs and p.lfs.sha256) for p in actual] == [
+        (p.path, p.size, p.blob_id, p.lfs and p.lfs.sha256) for p in expected]
+    assert all(p.xet_hash is None for p in actual), "XET must not be offered to anonymous clients"
+    with pytest.raises(RepositoryNotFoundError):
+        proxied(repository).get_paths_info("hf-internal-testing/this-repo-does-not-exist-e2e", ["config.json"])

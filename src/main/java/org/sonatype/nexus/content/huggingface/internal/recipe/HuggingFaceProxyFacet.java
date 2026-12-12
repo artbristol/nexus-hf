@@ -10,11 +10,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -33,6 +37,7 @@ import org.sonatype.nexus.repository.cache.CacheController;
 import org.sonatype.nexus.repository.cache.CacheInfo;
 import org.sonatype.nexus.repository.content.facet.ContentProxyFacetSupport;
 import org.sonatype.nexus.repository.http.HttpMethods;
+import org.sonatype.nexus.repository.http.HttpResponses;
 import org.sonatype.nexus.repository.httpclient.HttpClientFacet;
 import org.sonatype.nexus.repository.httpclient.RemoteBlockedIOException;
 import org.sonatype.nexus.repository.proxy.BypassHttpErrorException;
@@ -44,6 +49,8 @@ import org.sonatype.nexus.repository.view.Content;
 import org.sonatype.nexus.repository.view.Context;
 import org.sonatype.nexus.repository.view.Payload;
 import org.sonatype.nexus.repository.view.Request;
+import org.sonatype.nexus.repository.view.Response;
+import org.sonatype.nexus.repository.view.Status;
 import org.sonatype.nexus.repository.view.payloads.BytesPayload;
 import org.sonatype.nexus.repository.view.payloads.StreamPayload;
 
@@ -55,6 +62,7 @@ import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.ListMultimap;
 import com.google.common.net.HttpHeaders;
 import org.apache.http.Header;
+import org.apache.http.HttpEntityEnclosingRequest;
 import org.apache.http.HttpResponse;
 import org.apache.http.HttpStatus;
 import org.apache.http.client.HttpClient;
@@ -62,8 +70,10 @@ import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.Configurable;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpHead;
+import org.apache.http.client.methods.HttpPost;
 import org.apache.http.client.methods.HttpRequestBase;
 import org.apache.http.client.utils.HttpClientUtils;
+import org.apache.http.entity.ByteArrayEntity;
 import org.sonatype.nexus.validation.ssrf.AntiSsrfService;
 
 import jakarta.validation.ValidationException;
@@ -96,6 +106,8 @@ public class HuggingFaceProxyFacet
     extends ContentProxyFacetSupport
 {
   private static final int MAX_HUB_REDIRECTS = 5;
+
+  private static final int MAX_PATHS_INFO_BYTES = 1024 * 1024;
 
   /**
    * How often a file download whose connection failed is resumed before giving up.
@@ -843,6 +855,13 @@ public class HuggingFaceProxyFacet
     return switch (request.getMethod()) {
       case HttpMethods.GET -> new HttpGet(uri);
       case HttpMethods.HEAD -> new HttpHead(uri);
+      case HttpMethods.POST -> {
+        HttpPost post = new HttpPost(uri);
+        if (request instanceof HttpEntityEnclosingRequest enclosing) {
+          post.setEntity(enclosing.getEntity());
+        }
+        yield post;
+      }
       default -> throw new IOException("Cannot follow a redirect of " + request.getMethod() + " " + request.getURI());
     };
   }
@@ -890,6 +909,105 @@ public class HuggingFaceProxyFacet
   }
 
   /**
+   * Proxies read-only {@code POST /api/{type}s/{repo}/paths-info/{rev}} requests, stripping {@code xetHash} fields
+   * unless XET is offered.
+   */
+  public Response pathsInfo(final Context context) throws IOException {
+    String path = context.getRequest().getPath();
+    String encodedPath = HuggingFacePaths.encodeSlashedRevision(getEscapeHelper().uriSegments(path.substring(1)));
+    URI uri = getRemoteUrl().resolve(encodedPath);
+    String query = rawQuery(context);
+    if (query != null && uri.getRawQuery() == null) {
+      try {
+        uri = new URI(uri + "?" + query);
+      }
+      catch (URISyntaxException e) {
+        return HttpResponses.badRequest("Invalid query string");
+      }
+    }
+
+    byte[] requestBody = new byte[0];
+    String contentType = null;
+    Payload payload = context.getRequest().getPayload();
+    if (payload != null) {
+      contentType = payload.getContentType();
+      try (InputStream in = payload.openInputStream()) {
+        requestBody = in.readNBytes(MAX_PATHS_INFO_BYTES + 1);
+      }
+      if (requestBody.length == 0 && contentType != null
+          && contentType.toLowerCase(Locale.ROOT).startsWith("application/x-www-form-urlencoded")
+          && !context.getRequest().getParameters().isEmpty()) {
+        // ViewServlet's HttpParametersAdapter consumes form-urlencoded bodies into Request.getParameters()
+        requestBody = context.getRequest().getParameters().entries().stream()
+            .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
+                + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+            .collect(Collectors.joining("&"))
+            .getBytes(StandardCharsets.UTF_8);
+      }
+      if (requestBody.length > MAX_PATHS_INFO_BYTES) {
+        return HttpResponses.badRequest("Request body too large");
+      }
+    }
+
+    try {
+      validateRemoteHost(uri);
+      HttpPost post = new HttpPost(uri);
+      post.setEntity(new ByteArrayEntity(requestBody));
+      if (contentType != null) {
+        post.setHeader(HttpHeaders.CONTENT_TYPE, contentType);
+      }
+      HttpClient client = facet(HttpClientFacet.class).getHttpClient();
+      HttpResponse response = execute(context, client, post);
+      try {
+        int status = response.getStatusLine().getStatusCode();
+        if (status == HttpStatus.SC_OK) {
+          JsonNode body;
+          try (InputStream in = response.getEntity().getContent()) {
+            body = objectMapper.readTree(in);
+          }
+          if (!facet(HuggingFaceXetFacet.class).isOffered()) {
+            stripXetHashes(body);
+          }
+          Response.Builder builder = new Response.Builder()
+              .status(Status.success(HttpStatus.SC_OK))
+              .payload(new BytesPayload(objectMapper.writeValueAsBytes(body), JSON_CONTENT_TYPE));
+          String nextPage = relativeToRemote(nextPageUrl(response));
+          if (nextPage != null) {
+            builder.header(HttpHeaders.LINK,
+                "<" + context.getRepository().getUrl() + "/" + nextPage + ">; rel=\"next\"");
+          }
+          return builder.build();
+        }
+        if (isHubClientError(status)) {
+          String code = headerValue(response, X_ERROR_CODE);
+          if (code == null && status == HttpStatus.SC_UNAUTHORIZED) {
+            code = REPO_NOT_FOUND;
+          }
+          Response.Builder builder = new Response.Builder()
+              .status(Status.failure(status, HuggingFaceErrors.encode(code, headerValue(response, X_ERROR_MESSAGE))));
+          String retryAfter = headerValue(response, HttpHeaders.RETRY_AFTER);
+          if (retryAfter != null) {
+            builder.header(HttpHeaders.RETRY_AFTER, retryAfter);
+          }
+          return builder.build();
+        }
+        log.debug("Unexpected upstream status {} for {}", status, uri);
+        return HttpResponses.badGateway();
+      }
+      finally {
+        HttpClientUtils.closeQuietly(response);
+      }
+    }
+    catch (RemoteBlockedIOException e) {
+      return HttpResponses.notFound(e.getMessage());
+    }
+    catch (IOException e) {
+      log.debug("Failed to proxy {} from {}", path, getRepository().getName(), e);
+      return HttpResponses.badGateway();
+    }
+  }
+
+  /**
    * The part of an upstream URL after the remote URL, e.g. {@code api/models/x/tree/main?cursor=...}.
    */
   @Nullable
@@ -907,7 +1025,11 @@ public class HuggingFaceProxyFacet
 
   @Nullable
   private static String nextPageUrl(final Context context) {
-    HttpResponse response = context.getAttributes().get(HTTP_RESPONSE, HttpResponse.class);
+    return nextPageUrl(context.getAttributes().get(HTTP_RESPONSE, HttpResponse.class));
+  }
+
+  @Nullable
+  private static String nextPageUrl(@Nullable final HttpResponse response) {
     if (response == null) {
       return null;
     }
