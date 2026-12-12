@@ -6,14 +6,31 @@
  */
 package org.sonatype.nexus.content.huggingface.internal.recipe;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.sonatype.nexus.repository.huggingface.HuggingFaceFileInfo;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.http.HttpResponse;
+import org.apache.http.client.methods.HttpGet;
+import org.apache.http.entity.BasicHttpEntity;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class HuggingFaceProxyFacetTest
 {
@@ -38,5 +55,31 @@ public class HuggingFaceProxyFacetTest
     assertEquals("1389-8N8", HuggingFaceProxyFacet.normalizeEtag("W/\"1389-8N8\""));
     assertEquals("abc", HuggingFaceProxyFacet.normalizeEtag("abc"));
     assertNull(HuggingFaceProxyFacet.normalizeEtag(null));
+  }
+
+  @Test
+  public void cleansUpTempFileAndHttpResourcesWhenExecutorRejectsDownload() throws Exception {
+    Path temp = Files.createTempFile("huggingface-rejected-", ".part");
+    StreamingDownload download = new StreamingDownload(
+        temp, new HuggingFaceFileInfo("607a30d783dfa663caf39e06633721c8d4cfcd7e", null, 10L), null);
+    HttpGet request = new HttpGet("https://huggingface.co/a/b/resolve/main/x");
+    AtomicBoolean streamClosed = new AtomicBoolean();
+    BasicHttpEntity entity = new BasicHttpEntity();
+    entity.setContent(new ByteArrayInputStream(new byte[0]) {
+      @Override
+      public void close() {
+        streamClosed.set(true);
+      }
+    });
+    HttpResponse response = mock(HttpResponse.class);
+    when(response.getEntity()).thenReturn(entity);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    executor.shutdownNow();
+
+    assertThrows(RejectedExecutionException.class,
+        () -> HuggingFaceProxyFacet.submitDownload(executor, download, request, response, () -> {}));
+    assertFalse(Files.exists(temp));
+    assertTrue(request.isAborted());
+    assertTrue(streamClosed.get());
   }
 }
