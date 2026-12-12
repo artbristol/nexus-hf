@@ -165,6 +165,25 @@ public class HuggingFacePathsTest
     assertFalse(HuggingFacePaths.isApi("/api/whoami-v2"));
   }
 
+  @Test
+  public void pathsInfoPaths() {
+    for (String path : new String[]{
+        "/api/models/openai-community/gpt2/paths-info/main",
+        "/api/models/gpt2/paths-info/main",
+        "/api/datasets/stanfordnlp/imdb/paths-info/refs/convert/parquet",
+        "/api/spaces/owner/app/paths-info/refs/pr/1",
+        "/api/kernels/kernels-community/megablocks/paths-info/" + SHA}) {
+      assertTrue(path, HuggingFacePaths.isPathsInfo(path));
+    }
+    for (String path : new String[]{
+        "/api/models/a/b/paths-info/main/extra",
+        "/api/models/a/b/revision/main",
+        "/api/buckets/a/b/paths-info/main",
+        "/api/models/a/b/c/paths-info/main"}) {
+      assertFalse(path, HuggingFacePaths.isPathsInfo(path));
+    }
+  }
+
   /**
    * The token URLs {@code huggingface_hub} builds ({@code xet_connection_info_refresh_url}) and the Hub links to.
    */

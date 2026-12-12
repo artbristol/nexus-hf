@@ -57,6 +57,7 @@ plugin.
 | `GET  /{repo}/resolve/{rev}/{file}` | file bytes |
 | `GET  /api/{type}s/{repo}[/revision/{rev}]` | repo info (commit `sha`, file list) |
 | `GET  /api/{type}s/{repo}/tree/{rev}[/{path}]` | file listing, paginated with `Link: <...>; rel="next"` |
+| `POST /api/{type}s/{repo}/paths-info/{rev}` | path metadata lookup |
 | `GET  /api/{type}s?search=...` | listings and searches |
 | `GET  /api/{organizations,users}/{name}/overview` | publishers (checked by the `kernels` package) |
 | `GET  /api/{type}s/{repo}/xet-read-token/{rev}` | XET token and storage URL, see [XET](#xet) |
