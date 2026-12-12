@@ -223,3 +223,21 @@ def test_blocked_remote_fetches_nothing_from_xet_storage(nexus, repository, rela
     assert http(headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + file_hash,
                 {"Authorization": "Bearer " + headers["X-Xet-Access-Token"]})[0] == 503
     assert relay.since(mark) == [], "a blocked remote is not contacted, XET storage included"
+
+
+@pytest.mark.repo(xet=True)
+def test_xorb_rate_limiting_is_passed_on(repository, relay, reader):
+    status, headers, _ = http(repository.url + "/api/models/%s/xet-read-token/%s" % (TINY, TINY_COMMIT),
+                              {"Authorization": reader.basic})
+    assert status == 200
+    file_hash = get_hf_file_metadata(hf_hub_url(TINY, "model.safetensors", endpoint=reader.endpoint),
+                                     token=False).xet_file_data.file_hash
+    status, _, body = http(headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + file_hash,
+                           {"Authorization": "Bearer " + headers["X-Xet-Access-Token"]})
+    assert status == 200
+    xorb_url = next(iter(json.loads(body)["xorbs"].values()))[0]["url"]
+
+    relay.inject(Fault(status=429, headers={"Retry-After": "42"}), cdn=True, path=r"^/xorbs/")
+    status, resp_headers, _ = http(xorb_url)
+    assert status == 429 and resp_headers["Retry-After"] == "42"
+    assert http(xorb_url)[0] == 200
