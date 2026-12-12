@@ -60,6 +60,17 @@ def test_a_failed_transfer_is_resumed_without_the_client_noticing(repository, re
     assert len(stored) == 1 and stored[0]["checksum"]["sha256"] == weights_sha256
 
 
+def test_transient_resume_error_is_retried(repository, relay, weights_sha256):
+    import hashlib
+    relay.inject(Fault(truncate_after=100_000), cdn=True)
+    relay.inject(Fault(status=503), cdn=True)
+    mark = relay.mark()
+    status, _, body = http(weights_url(repository))
+    assert status == 200 and hashlib.sha256(body).hexdigest() == weights_sha256
+    assert len(relay.since(mark, cdn=True)) == 3, "truncated + 503 resume + successful retry"
+    assert wait_for_stored(repository, "/" + WEIGHTS)
+
+
 def test_corrupt_content_is_never_served_complete_nor_cached(repository, relay, tmp_path, weights_sha256):
     import hashlib
     from http.client import HTTPException

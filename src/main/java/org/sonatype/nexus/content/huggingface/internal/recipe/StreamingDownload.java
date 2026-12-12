@@ -118,12 +118,15 @@ final class StreamingDownload
       MessageDigest digest = newDigest();
       long written = 0;
       int resumes = 0;
-      InputStream in = upstream.open(0);
+      InputStream in = null;
       try (OutputStream out = Files.newOutputStream(file)) {
         byte[] buffer = new byte[CHUNK_SIZE];
         while (true) {
           int n;
           try {
+            if (in == null) {
+              in = upstream.open(written);
+            }
             n = in.readNBytes(buffer, 0, buffer.length);
             if (n <= 0 && info.size() != null && written < info.size()) {
               throw new IOException("Body ended after " + written + " of " + info.size() + " bytes");
@@ -132,10 +135,10 @@ final class StreamingDownload
           catch (IOException e) {
             // bytes read into the buffer before the failure are discarded and requested again
             closeQuietly(in);
+            in = null;
             if (resumes++ >= maxResumes) {
               throw e;
             }
-            in = upstream.open(written);
             continue;
           }
           if (n <= 0) {
@@ -164,7 +167,10 @@ final class StreamingDownload
     }
   }
 
-  private static void closeQuietly(final InputStream in) {
+  private static void closeQuietly(@Nullable final InputStream in) {
+    if (in == null) {
+      return;
+    }
     try {
       in.close();
     }

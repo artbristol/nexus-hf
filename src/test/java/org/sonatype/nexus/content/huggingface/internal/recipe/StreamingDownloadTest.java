@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.sonatype.nexus.repository.huggingface.HuggingFaceFileInfo;
 
@@ -291,6 +292,43 @@ public class StreamingDownloadTest
     byte[] truncated = new byte[999];
     System.arraycopy(content, 0, truncated, 0, truncated.length);
     assertThrows(IOException.class, () -> download.download(new ByteArrayInputStream(truncated)));
+  }
+
+  @Test
+  public void retriesTransientFailuresWhenOpeningResumeStream() throws Exception {
+    byte[] content = randomBytes(300_000);
+    StreamingDownload download = new StreamingDownload(file, lfsInfo(content), null);
+    AtomicInteger opens = new AtomicInteger();
+
+    download.download(offset -> {
+      int attempt = opens.incrementAndGet();
+      if (attempt == 1) {
+        return new ByteArrayInputStream(content, 0, 100_000);
+      }
+      if (attempt == 2) {
+        throw new IOException("503 on resume");
+      }
+      return new ByteArrayInputStream(content, (int) offset, content.length - (int) offset);
+    }, 3);
+
+    assertEquals(3, opens.get());
+    assertTrue(download.isComplete());
+    assertArrayEquals(content, readAll(download));
+  }
+
+  @Test
+  public void exhaustsMaxResumesWhenOpenKeepsFailing() {
+    byte[] content = randomBytes(200_000);
+    StreamingDownload download = new StreamingDownload(file, lfsInfo(content), null);
+    AtomicInteger opens = new AtomicInteger();
+
+    assertThrows(IOException.class, () -> download.download(offset -> {
+      if (opens.incrementAndGet() == 1) {
+        return new ByteArrayInputStream(content, 0, 50_000);
+      }
+      throw new IOException("still failing");
+    }, 3));
+    assertEquals(4, opens.get());
   }
 
   @Test
