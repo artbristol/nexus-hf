@@ -47,6 +47,8 @@ public class MultipartByteRangesTest
   public void readsTheBoundary() {
     assertEquals("THIS_STRING_SEPARATES", MultipartByteRanges.boundary(CONTENT_TYPE));
     assertEquals("a b", MultipartByteRanges.boundary("multipart/byteranges; boundary=\"a b\""));
+    assertEquals("abc123", MultipartByteRanges.boundary("multipart/byteranges; BOUNDARY=abc123"));
+    assertEquals("a B", MultipartByteRanges.boundary("MULTIPART/BYTERANGES; Boundary=\"a B\""));
     assertNull(MultipartByteRanges.boundary("application/octet-stream"));
     assertNull(MultipartByteRanges.boundary(null));
   }
