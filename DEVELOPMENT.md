@@ -77,7 +77,7 @@ CDN redirect, as `huggingface_hub` does; then the content, stored at the commit-
 all branches pointing at a commit share one copy. Metadata of branches and tags is subject to
 *metadata max age*, everything addressed by commit hash to *content max age*.
 
-Revisions `refs/pr/N` and `refs/convert/X` contain slashes; clients send them as `%2F`, the
+Revisions `refs/heads/X`, `refs/tags/X`, `refs/pr/N` and `refs/convert/X` contain slashes; clients send them as `%2F`, the
 repository sees them decoded, and the proxy re-encodes them upstream.
 
 ### Streaming uncached files

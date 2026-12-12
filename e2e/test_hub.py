@@ -93,6 +93,7 @@ def test_file_name_with_unusual_characters(repository, relay, tmp_path):
 
 @pytest.mark.parametrize("repo_id, revision", [
     ("openai-community/gpt2", "refs/pr/1"),  # a revision containing slashes
+    (TINY, "refs/heads/main"),  # standard Git ref containing slashes
     ("gpt2", "main"),  # legacy repository id without an owner
     ("bert-base-uncased", "main"),  # renamed (now google-bert/bert-base-uncased)
     (TINY, TINY_COMMIT[:7]),  # short commit hash
