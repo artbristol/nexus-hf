@@ -566,6 +566,9 @@ public class HuggingFaceXetFacet
         }
         throw new UpstreamStatusException(HttpResponses.forbidden("Presigned URL refused upstream"));
       }
+      if (status == TOO_MANY_REQUESTS) {
+        throw new UpstreamStatusException(passOn(response));
+      }
       if (status != HttpStatus.PARTIAL_CONTENT) {
         throw new IOException("Upstream answered " + status + " for xorb " + fetch.xorbHash());
       }
