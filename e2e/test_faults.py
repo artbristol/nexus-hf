@@ -194,3 +194,17 @@ def test_deleting_a_repository_during_a_download(repository, relay, nexus, tmp_p
         assert status == 200
     finally:
         nexus.delete_repository(other)
+
+
+def test_api_query_string_404_does_not_poison_other_queries(repository, relay):
+    relay.inject(Fault(status=404), path=r"^/api/models\?search=bad_query$")
+    assert http(repository.url + "/api/models?search=bad_query")[0] == 404
+    assert http(repository.url + "/api/models?search=gpt2&limit=1")[0] == 200
+
+    # API paths without query strings still use the negative cache
+    relay.inject(Fault(status=404), path="/nonexistent-e2e-repo-6")
+    missing = repository.url + "/api/models/hf-internal-testing/nonexistent-e2e-repo-6"
+    assert http(missing)[0] == 404
+    mark = relay.mark()
+    assert http(missing)[0] == 404
+    assert relay.since(mark) == []
