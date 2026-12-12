@@ -294,6 +294,48 @@ public class StreamingDownloadTest
   }
 
   @Test
+  public void oversizedContentFailsWithoutReleasingPastDeclaredSizeOrWritingUnboundedTempFile() throws Exception {
+    byte[] expected = randomBytes(100_000);
+    StreamingDownload download = new StreamingDownload(file, lfsInfo(expected), null);
+    Future<byte[]> reader = executor.submit(() -> readAll(download));
+
+    assertThrows(IOException.class, () -> download.download(new ByteArrayInputStream(new byte[200_000])));
+    assertTrue(Files.size(file) <= expected.length);
+    try {
+      reader.get(30, TimeUnit.SECONDS);
+      fail("reader must fail on oversized corrupt stream");
+    }
+    catch (java.util.concurrent.ExecutionException e) {
+      assertTrue(e.getCause() instanceof IOException);
+    }
+  }
+
+  @Test
+  public void oversizedByOneByteFailsForChunkBoundaryAndEmptyFile() throws Exception {
+    byte[] exactChunk = randomBytes(64 * 1024);
+    StreamingDownload chunkDownload = new StreamingDownload(file, lfsInfo(exactChunk), null);
+    Future<byte[]> reader = executor.submit(() -> readAll(chunkDownload));
+    assertThrows(IOException.class, () -> chunkDownload.download(new ByteArrayInputStream(new byte[exactChunk.length + 1])));
+    try {
+      reader.get(30, TimeUnit.SECONDS);
+      fail("reader must fail");
+    }
+    catch (java.util.concurrent.ExecutionException e) {
+      assertTrue(e.getCause() instanceof IOException);
+    }
+
+    Path emptyFile = Files.createTempFile("streaming-download-empty", ".part");
+    try {
+      StreamingDownload emptyDownload = new StreamingDownload(emptyFile, lfsInfo(new byte[0]), null);
+      assertThrows(IOException.class, () -> emptyDownload.download(new ByteArrayInputStream(new byte[]{1})));
+      assertEquals(0L, Files.size(emptyFile));
+    }
+    finally {
+      Files.deleteIfExists(emptyFile);
+    }
+  }
+
+  @Test
   public void noReadersAfterDeletion() throws Exception {
     byte[] content = randomBytes(100);
     StreamingDownload download = new StreamingDownload(file, lfsInfo(content), null);

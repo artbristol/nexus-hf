@@ -124,7 +124,9 @@ final class StreamingDownload
         while (true) {
           int n;
           try {
-            n = in.readNBytes(buffer, 0, buffer.length);
+            int toRead = info.size() == null ? buffer.length
+                : (int) Math.min(buffer.length, Math.max(0L, info.size() - written) + 1);
+            n = in.readNBytes(buffer, 0, toRead);
             if (n <= 0 && info.size() != null && written < info.size()) {
               throw new IOException("Body ended after " + written + " of " + info.size() + " bytes");
             }
@@ -132,7 +134,7 @@ final class StreamingDownload
           catch (IOException e) {
             // bytes read into the buffer before the failure are discarded and requested again
             closeQuietly(in);
-            if (resumes++ >= maxResumes) {
+            if ((info.size() != null && written >= info.size()) || resumes++ >= maxResumes) {
               throw e;
             }
             in = upstream.open(written);
@@ -140,6 +142,9 @@ final class StreamingDownload
           }
           if (n <= 0) {
             break;
+          }
+          if (info.size() != null && written + n > info.size()) {
+            throw new IOException("Upstream sent more than " + info.size() + " bytes");
           }
           out.write(buffer, 0, n);
           out.flush();
