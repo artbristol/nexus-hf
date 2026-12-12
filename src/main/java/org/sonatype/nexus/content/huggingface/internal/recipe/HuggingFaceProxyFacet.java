@@ -13,7 +13,6 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.util.Iterator;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -728,7 +727,7 @@ public class HuggingFaceProxyFacet
         if (isRedirect(status)) {
           String location = headerValue(response, HttpHeaders.LOCATION);
           URI next = location == null ? null : uri.resolve(location);
-          if (next != null && Objects.equals(next.getHost(), uri.getHost())) {
+          if (next != null && isRemoteHost(next)) {
             // the Hub redirects renamed repositories, and other spellings of a name, to the canonical one
             repoId = canonicalRepoId(next, repoId);
             uri = next;
@@ -831,8 +830,14 @@ public class HuggingFaceProxyFacet
   }
 
   private boolean isRemoteHost(final URI uri) {
-    URI remote = getRemoteUrl();
-    return uri.getHost() != null && uri.getHost().equalsIgnoreCase(remote.getHost()) && port(uri) == port(remote);
+    return isSameOrigin(uri, getRemoteUrl());
+  }
+
+  @VisibleForTesting
+  static boolean isSameOrigin(final URI a, final URI b) {
+    return a.getScheme() != null && a.getScheme().equalsIgnoreCase(b.getScheme())
+        && a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost())
+        && port(a) == port(b);
   }
 
   private static int port(final URI uri) {
@@ -998,10 +1003,15 @@ public class HuggingFaceProxyFacet
     return value != null && value.matches("^[0-9a-f]{64}$") ? value : null;
   }
 
+  @VisibleForTesting
   @Nullable
-  private static Long parseSize(@Nullable final String value) {
+  static Long parseSize(@Nullable final String value) {
+    if (value == null) {
+      return null;
+    }
     try {
-      return value == null ? null : Long.valueOf(value);
+      long parsed = Long.parseLong(value);
+      return parsed >= 0 ? parsed : null;
     }
     catch (NumberFormatException e) {
       return null;
