@@ -328,6 +328,11 @@ public class HuggingFaceXetFacet
     catch (RemoteBlockedIOException e) {
       return HttpResponses.serviceUnavailable(e.getMessage());
     }
+    catch (IOException e) {
+      log.warn("Fetching reconstruction of {} into {} failed: {}", request.fileHash(), getRepository().getName(),
+          e.toString());
+      return HttpResponses.badGateway();
+    }
     if (slice.isEmpty()) {
       // how the client learns that it has reached the end of the file
       return HttpResponses.rangeNotSatisfiable(size);
