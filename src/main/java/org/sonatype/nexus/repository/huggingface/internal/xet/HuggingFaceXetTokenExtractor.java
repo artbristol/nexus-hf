@@ -74,7 +74,10 @@ public class HuggingFaceXetTokenExtractor
     if (!matcher.matches()) {
       return null;
     }
-    String repositoryPath = URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8);
+    String repositoryPath = decodePath(matcher.group(2));
+    if (repositoryPath == null) {
+      return null;
+    }
     boolean reconstruction = HuggingFacePaths.parseXetReconstruction(repositoryPath).isPresent();
     boolean xorb = HuggingFacePaths.parseXetXorb(repositoryPath).isPresent();
     String token = reconstruction ? bearerToken(request) : xorb ? request.getParameter(TOKEN_PARAMETER) : null;
@@ -82,7 +85,10 @@ public class HuggingFaceXetTokenExtractor
         || !realmManager.get().isRealmEnabled(HuggingFaceXetTokenRealm.NAME)) {
       return null;
     }
-    String repository = URLDecoder.decode(matcher.group(1), StandardCharsets.UTF_8);
+    String repository = decodePath(matcher.group(1));
+    if (repository == null) {
+      return null;
+    }
     Optional<Claims> claims = tokens.verify(token)
         .filter(c -> c.repository().equals(repository))
         .filter(c -> reconstruction ? c.isStorageToken() : repositoryPath.equals(c.path()));
@@ -94,5 +100,16 @@ public class HuggingFaceXetTokenExtractor
   private static String bearerToken(final HttpServletRequest request) {
     String header = request.getHeader(AUTHORIZATION);
     return header != null && header.startsWith(BEARER) ? header.substring(BEARER.length()).trim() : null;
+  }
+
+  @Nullable
+  private static String decodePath(final String encoded) {
+    try {
+      // URLDecoder treats '+' as space (application/x-www-form-urlencoded), whereas '+' is literal in URI paths
+      return URLDecoder.decode(encoded.replace("+", "%2B"), StandardCharsets.UTF_8);
+    }
+    catch (IllegalArgumentException e) {
+      return null;
+    }
   }
 }
