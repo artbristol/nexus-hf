@@ -353,8 +353,33 @@ public class HuggingFaceProxyFacet
       throw e;
     }
     CacheInfo cacheInfo = getCacheController(context).current();
-    downloadExecutor.execute(() -> runDownload(context, file, download, client, request, response, cacheInfo, slot));
+    submitDownload(downloadExecutor, download, request, response,
+        () -> runDownload(context, file, download, client, request, response, cacheInfo, slot));
     return download;
+  }
+
+  @VisibleForTesting
+  static void submitDownload(
+      final ExecutorService executor,
+      final StreamingDownload download,
+      final HttpRequestBase request,
+      final HttpResponse response,
+      final Runnable task)
+  {
+    try {
+      executor.execute(task);
+    }
+    catch (RuntimeException e) {
+      try {
+        download.delete();
+      }
+      catch (IOException suppressed) {
+        e.addSuppressed(suppressed);
+      }
+      request.abort();
+      HttpClientUtils.closeQuietly(response);
+      throw e;
+    }
   }
 
   /**
