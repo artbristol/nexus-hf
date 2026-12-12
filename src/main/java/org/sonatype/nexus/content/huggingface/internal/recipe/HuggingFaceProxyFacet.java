@@ -10,7 +10,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
@@ -605,13 +607,51 @@ public class HuggingFaceProxyFacet
     URI fullUri = uri;
     if (query != null && uri.getRawQuery() == null) {
       try {
-        fullUri = new URI(uri + "?" + query);
+        fullUri = new URI(uri + "?" + encodeQuery(query));
       }
       catch (URISyntaxException e) {
-        log.warn("Dropping invalid query string from {}: {}", uri, e.getMessage());
+        throw new IllegalArgumentException("Invalid query string for " + uri, e);
       }
     }
     return super.buildFetchHttpRequest(fullUri, context, stale);
+  }
+
+  /**
+   * Percent-encodes characters not allowed in an RFC 3986 query string while preserving already-valid escapes.
+   */
+  @VisibleForTesting
+  static String encodeQuery(final String query) {
+    StringBuilder out = new StringBuilder(query.length());
+    HexFormat hex = HexFormat.of().withUpperCase();
+    for (int i = 0; i < query.length(); ) {
+      char c = query.charAt(i);
+      if (c == '%' && i + 2 < query.length() && isHex(query.charAt(i + 1)) && isHex(query.charAt(i + 2))) {
+        out.append(query, i, i + 3);
+        i += 3;
+      }
+      else if (isQueryChar(c)) {
+        out.append(c);
+        i++;
+      }
+      else {
+        int cp = query.codePointAt(i);
+        byte[] bytes = new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8);
+        for (byte b : bytes) {
+          out.append('%').append(hex.toHexDigits(b));
+        }
+        i += Character.charCount(cp);
+      }
+    }
+    return out.toString();
+  }
+
+  private static boolean isHex(final char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+  }
+
+  private static boolean isQueryChar(final char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        || "-._~!$&'()*+,;=:@/?".indexOf(c) >= 0;
   }
 
   @Override
