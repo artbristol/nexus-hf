@@ -194,3 +194,23 @@ def test_deleting_a_repository_during_a_download(repository, relay, nexus, tmp_p
         assert status == 200
     finally:
         nexus.delete_repository(other)
+
+
+def test_negative_linked_size_is_ignored(repository, relay):
+    """A negative X-Linked-Size from upstream is discarded rather than reported as Content-Length."""
+    relay.inject(
+        Fault(
+            status=302,
+            headers={
+                "Location": relay.cdn_url + "__cdn/https%3A%2F%2Fexample.invalid%2Fblob",
+                "X-Repo-Commit": TINY_COMMIT,
+                "X-Linked-Size": "-5",
+            },
+        ),
+        method="HEAD",
+        path="/config.json",
+    )
+    status, headers, _ = http("%s/%s/resolve/main/config.json" % (repository.url, TINY), method="HEAD")
+    assert status == 200
+    content_length = headers.get("Content-Length")
+    assert content_length is None or int(content_length) >= 0

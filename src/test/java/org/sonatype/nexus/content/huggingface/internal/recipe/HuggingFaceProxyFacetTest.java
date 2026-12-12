@@ -6,6 +6,8 @@
  */
 package org.sonatype.nexus.content.huggingface.internal.recipe;
 
+import java.net.URI;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.Test;
@@ -38,5 +40,25 @@ public class HuggingFaceProxyFacetTest
     assertEquals("1389-8N8", HuggingFaceProxyFacet.normalizeEtag("W/\"1389-8N8\""));
     assertEquals("abc", HuggingFaceProxyFacet.normalizeEtag("abc"));
     assertNull(HuggingFaceProxyFacet.normalizeEtag(null));
+  }
+
+  @Test
+  public void rejectsNegativeAndInvalidSizes() {
+    assertEquals(Long.valueOf(0L), HuggingFaceProxyFacet.parseSize("0"));
+    assertEquals(Long.valueOf(1024L), HuggingFaceProxyFacet.parseSize("1024"));
+    assertNull(HuggingFaceProxyFacet.parseSize("-1"));
+    assertNull(HuggingFaceProxyFacet.parseSize("-5"));
+    assertNull(HuggingFaceProxyFacet.parseSize("abc"));
+    assertNull(HuggingFaceProxyFacet.parseSize(null));
+  }
+
+  @Test
+  public void comparesOriginsBySchemeHostAndEffectivePort() {
+    URI hub = URI.create("https://huggingface.co/");
+    assertTrue(HuggingFaceProxyFacet.isSameOrigin(URI.create("HTTPS://HuggingFace.CO:443/org/model"), hub));
+    assertFalse(HuggingFaceProxyFacet.isSameOrigin(URI.create("http://huggingface.co/org/model"), hub));
+    assertFalse(HuggingFaceProxyFacet.isSameOrigin(URI.create("https://huggingface.co:8443/org/model"), hub));
+    assertFalse(HuggingFaceProxyFacet.isSameOrigin(URI.create("https://cdn.huggingface.co/org/model"), hub));
+    assertFalse(HuggingFaceProxyFacet.isSameOrigin(URI.create("/relative/path"), hub));
   }
 }
