@@ -109,6 +109,26 @@ public class HuggingFaceXetTokenExtractorTest
         .extract(request("", RECONSTRUCTION, storageToken, null)));
   }
 
+  @Test
+  public void malformedPercentEscapesReturnNull() {
+    assertNull(extractor.extract(
+        request("", "/repository/hf-proxy/.xet/v2/reconstructions/%ZZ", storageToken, null)));
+    assertNull(extractor.extract(
+        request("", "/repository/hf-proxy/.xet/v2/reconstructions/%2", storageToken, null)));
+    assertNull(extractor.extract(
+        request("", "/repository/hf%ZZproxy/.xet/v2/reconstructions/" + HASH, storageToken, null)));
+    assertNull(extractor.extract(
+        request("", "/repository/hf%2/.xet/v2/reconstructions/" + HASH, storageToken, null)));
+  }
+
+  @Test
+  public void plusSignsInRepositoryNameArePreserved() {
+    String plusToken = tokens.issue(
+        tokens.claims("hf+proxy", new RepoRef(RepoType.MODEL, "a/b", "main"), "alice", "NexusAuthenticatingRealm"));
+    assertEquals(plusToken, extractor.extract(
+        request("", "/repository/hf+proxy/.xet/v2/reconstructions/" + HASH, plusToken, null)));
+  }
+
   private static HttpServletRequest request(
       final String contextPath,
       final String uri,
