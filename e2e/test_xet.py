@@ -223,3 +223,18 @@ def test_blocked_remote_fetches_nothing_from_xet_storage(nexus, repository, rela
     assert http(headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + file_hash,
                 {"Authorization": "Bearer " + headers["X-Xet-Access-Token"]})[0] == 503
     assert relay.since(mark) == [], "a blocked remote is not contacted, XET storage included"
+
+
+@pytest.mark.repo(xet=True)
+def test_reconstruction_upstream_failure_is_bad_gateway(repository, relay, reader):
+    status, headers, _ = http(repository.url + "/api/models/%s/xet-read-token/%s" % (TINY, TINY_COMMIT),
+                              {"Authorization": reader.basic})
+    assert status == 200
+    file_hash = get_hf_file_metadata(hf_hub_url(TINY, "model.safetensors", endpoint=reader.endpoint),
+                                     token=False).xet_file_data.file_hash
+    reconstruction = headers["X-Xet-Cas-Url"] + "/v2/reconstructions/" + file_hash
+    auth = {"Authorization": "Bearer " + headers["X-Xet-Access-Token"]}
+
+    relay.inject(Fault(status=503), cdn=True, path="/reconstructions/")
+    assert http(reconstruction, auth)[0] == 502
+    assert http(reconstruction, auth)[0] == 200
